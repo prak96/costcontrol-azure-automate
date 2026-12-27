@@ -1,6 +1,6 @@
 
 variable "projectName" {
-  type = string
+  type        = string
   description = "Enter the project Name"
 }
 
@@ -88,7 +88,7 @@ variable "win-username" {
 variable "win-password" {
   type        = string
   description = "Enter VM Password"
-  sensitive = true          ##  Protect your credentials:
+  sensitive   = true ##  Protect your credentials:
 }
 
 variable "osDisk" {

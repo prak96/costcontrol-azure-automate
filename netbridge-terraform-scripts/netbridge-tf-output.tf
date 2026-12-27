@@ -34,6 +34,6 @@ output "host_public_ip" {
 
 output "internal_lb_private_ip" {
   description = "Private IP address of the shared Internal Load Balancer"
-  value = azurerm_lb.LB.private_ip_address
+  value       = azurerm_lb.LB.private_ip_address
 }
 

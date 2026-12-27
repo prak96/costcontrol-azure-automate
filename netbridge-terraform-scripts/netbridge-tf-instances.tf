@@ -56,8 +56,8 @@ resource "azurerm_windows_virtual_machine" "win-vm" {
 
   resource_group_name = azurerm_resource_group.my_rg.name
   size                = "Standard_B1ms"
-  admin_username = var.win-username
-  admin_password = var.win-password
+  admin_username      = var.win-username
+  admin_password      = var.win-password
 
 
   os_disk {
