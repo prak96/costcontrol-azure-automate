@@ -1,0 +1,86 @@
+12/28/2026, 00:38:48 - Output: ================================================
+12/28/2026, 00:38:48 - Output: AZURE VM START / STOP AUTOMATION
+12/28/2026, 00:38:48 - Output: ================================================
+12/28/2026, 00:38:48 - Output: Action             : STOP
+12/28/2026, 00:38:48 - Output: Subscription ID    : 52ebb814-d1d8-427b-badb-92e9e2108392
+12/28/2026, 00:38:48 - Output: Resource Groups    : costcontrol-tf-rg
+12/28/2026, 00:38:49 - Output: Authentication     : ManagedIdentity
+12/28/2026, 00:38:49 - Output: Dry Run            : False
+12/28/2026, 00:38:49 - Output: Expected VM State  : PowerState/deallocated
+12/28/2026, 00:38:49 - Output: ================================================
+12/28/2026, 00:38:49 - Output: Connecting using Azure Managed Identity...
+12/28/2026, 00:38:54 - Output: Authentication successful.
+12/28/2026, 00:38:54 - Output: Active Subscription: personal-infra-subscription
+12/28/2026, 00:38:54 - Output: 
+12/28/2026, 00:38:54 - Output: ------------------------------------------------
+12/28/2026, 00:38:54 - Output: Processing Resource Group: costcontrol-tf-rg
+12/28/2026, 00:38:54 - Output: ------------------------------------------------
+12/28/2026, 00:39:03 - Output: Total VMs discovered: 2
+12/28/2026, 00:39:03 - Output: 
+12/28/2026, 00:39:03 - Output: ................................................
+12/28/2026, 00:39:03 - Output: VM Name: dev-VM
+12/28/2026, 00:39:03 - Output: ................................................
+12/28/2026, 00:39:03 - Output: Retrieving VM instance view...
+12/28/2026, 00:39:05 - Output: Previous State : PowerState/running
+12/28/2026, 00:39:05 - Output: Expected State : PowerState/deallocated
+12/28/2026, 00:39:05 - Output: Executing STOP operation...
+12/28/2026, 00:39:46 - Output: STOP command submitted successfully.
+12/28/2026, 00:39:47 - Output: Waiting for final VM power state...
+12/28/2026, 00:39:57 - Output: Verification attempt 1 : PowerState/deallocated
+12/28/2026, 00:39:57 - Output: VM successfully reached PowerState/deallocated.
+12/28/2026, 00:39:57 - Output: VM Result: Success
+12/28/2026, 00:39:57 - Output: 
+12/28/2026, 00:39:57 - Output: ................................................
+12/28/2026, 00:39:57 - Output: VM Name: test-VM
+12/28/2026, 00:39:57 - Output: ................................................
+12/28/2026, 00:39:57 - Output: Retrieving VM instance view...
+12/28/2026, 00:39:59 - Output: Previous State : PowerState/running
+12/28/2026, 00:39:59 - Output: Expected State : PowerState/deallocated
+12/28/2026, 00:39:59 - Output: Executing STOP operation...
+12/28/2026, 00:40:40 - Output: STOP command submitted successfully.
+12/28/2026, 00:40:40 - Output: Waiting for final VM power state...
+12/28/2026, 00:40:52 - Output: Verification attempt 1 : PowerState/deallocated
+12/28/2026, 00:40:52 - Output: VM successfully reached PowerState/deallocated.
+12/28/2026, 00:40:52 - Output: VM Result: Success
+12/28/2026, 00:40:52 - Output: 
+12/28/2026, 00:40:52 - Output: ================================================
+12/28/2026, 00:40:52 - Output: AZURE VM AUTOMATION - EXECUTION SUMMARY
+12/28/2026, 00:40:53 - Output: ================================================
+12/28/2026, 00:40:53 - Output: Action                  : STOP
+12/28/2026, 00:40:53 - Output: Total VMs Processed     : 2
+12/28/2026, 00:40:53 - Output: Successful              : 2
+12/28/2026, 00:40:53 - Output: Failed                  : 0
+12/28/2026, 00:40:53 - Output: Skipped                 : 0
+12/28/2026, 00:40:53 - Output: Dry Run                 : 0
+12/28/2026, 00:40:53 - Output: Already in Desired State: 0
+12/28/2026, 00:40:54 - Output: 
+12/28/2026, 00:40:54 - Output: Individual VM Results:
+12/28/2026, 00:40:54 - Output: 
+ResourceGroup     VMName  PreviousState      FinalState             Status
+-------------     ------  -------------      ----------             ------
+costcontrol-tf-rg dev-VM  PowerState/running PowerState/deallocated Success
+costcontrol-tf-rg test-VM PowerState/running PowerState/deallocated Success
+
+
+12/28/2026, 00:40:54 - Output: ================================================
+12/28/2026, 00:40:54 - Output: RUNBOOK EXECUTION COMPLETED
+12/28/2026, 00:40:54 - Output: ================================================
+12/28/2026, 00:40:54 - Output: 
+ResourceGroup : costcontrol-tf-rg
+VMName        : dev-VM
+Action        : STOP
+PreviousState : PowerState/running
+ExpectedState : PowerState/deallocated
+FinalState    : PowerState/deallocated
+Status        : Success
+Message       : VM successfully reached PowerState/deallocated.
+
+12/28/2026, 00:40:54 - Output: ResourceGroup : costcontrol-tf-rg
+VMName        : test-VM
+Action        : STOP
+PreviousState : PowerState/running
+ExpectedState : PowerState/deallocated
+FinalState    : PowerState/deallocated
+Status        : Success
+Message       : VM successfully reached PowerState/deallocated.
+
