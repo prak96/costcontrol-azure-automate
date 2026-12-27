@@ -1,6 +1,16 @@
 ﻿
 $ErrorActionPreference = "Stop"
 
+$RG = "costcontrol-tf-rg"
+
+$VMNames = @(
+    "dev-VM",
+    "test-VM"
+)
+
+Connect-AzAccount -Identity -ErrorAction Stop |
+    Out-Null
+
 Write-Output "===== RUNTIME CHECK ====="
 
 $PSVersionTable
@@ -46,13 +56,51 @@ Get-AzResourceGroup `
 
 Write-Output "===== VM DISCOVERY TEST ====="
 
-Get-AzVM `
-    -ResourceGroupName "costcontrol-tf-rg" `
-    -Status `
-    -ErrorAction Stop |
-    Select-Object Name, ResourceGroupName |
-    Format-Table -AutoSize |
-    Out-String |
-    Write-Output
 
-Write-Output "===== ALL TESTS PASSED ====="
+
+
+Set-AzContext `
+    -SubscriptionId "52ebb814-d1d8-427b-badb-92e9e2108392" `
+    -Scope Process |
+    Out-Null
+
+foreach ($VMName in $VMNames) {
+
+    Write-Output ""
+    Write-Output "=================================="
+    Write-Output "VM: $VMName"
+    Write-Output "=================================="
+
+    $VMStatus = Get-AzVM `
+        -ResourceGroupName $RG `
+        -Name $VMName `
+        -Status `
+        -ErrorAction Stop
+
+    Write-Output "VM object type:"
+    Write-Output $VMStatus.GetType().FullName
+
+    Write-Output "Available properties:"
+    $VMStatus.PSObject.Properties.Name
+
+    Write-Output "Raw VM statuses:"
+
+    $VMStatus.Statuses |
+        Format-List Code, DisplayStatus, Level
+
+    Write-Output "Extracted power state:"
+
+    $PowerState = $VMStatus.Statuses |
+        Where-Object {
+            $_.Code -like "PowerState/*"
+        } |
+        Select-Object -First 1
+
+    if ($PowerState) {
+        Write-Output "Code: $($PowerState.Code)"
+        Write-Output "Display: $($PowerState.DisplayStatus)"
+    }
+    else {
+        Write-Warning "No PowerState entry found."
+    }
+}
