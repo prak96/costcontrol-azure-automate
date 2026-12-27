@@ -4,52 +4,52 @@
 
 # Azure VM NIC
 resource "azurerm_network_interface" "vmnic" {
-  count = length(var.env_names) * 2 ## "var.env" = 3, therefore count = 3 * 2 = 6
+  count = length(var.env_names) * 1 ## "var.env" = 2, therefore count = 2 * 1 = 2
   # count = length(var.env_names)
 
   location            = azurerm_resource_group.my_rg.location
-  name                = "${local.my_tags.project}-${var.env_names[floor(count.index / 2)]}-vm${count.index % 2 + 1}-nic"
+  name                = "${local.my_tags.project}-${var.env_names[count.index]}-vm-nic"
   resource_group_name = azurerm_resource_group.my_rg.name
   ip_configuration {
     name                          = "internal"
     private_ip_address_allocation = "Static"
 
-    subnet_id = azurerm_subnet.subnet[floor(count.index / 2)].id
+    subnet_id = azurerm_subnet.subnet[floor(count.index)].id
 
-    private_ip_address = cidrhost(azurerm_subnet.subnet[floor(count.index / 2)].address_prefixes[0], 8 + (count.index % 2))
+    private_ip_address = cidrhost(azurerm_subnet.subnet[count.index].address_prefixes[0], 8)
   }
 
 }
 
 
 
-# Azure Availabililty Sets
-resource "azurerm_availability_set" "vmAvailabilitySet" {
-  count = length(var.env_names)
+# # Azure Availabililty Sets
+# resource "azurerm_availability_set" "vmAvailabilitySet" {
+#   count = length(var.env_names)
 
-  location            = azurerm_resource_group.my_rg.location
-  name                = "${local.my_tags.project}-availabilitySet-${var.env_names[count.index]}"
-  resource_group_name = azurerm_resource_group.my_rg.name
+#   location            = azurerm_resource_group.my_rg.location
+#   name                = "${local.my_tags.project}-availabilitySet-${var.env_names[count.index]}"
+#   resource_group_name = azurerm_resource_group.my_rg.name
 
-  platform_fault_domain_count  = 2
-  platform_update_domain_count = 5
+#   platform_fault_domain_count  = 2
+#   platform_update_domain_count = 5
 
-  managed = true
+#   managed = true
 
-  tags = merge(local.my_tags, {
-    "service" = "availabilitySet-${var.env_names[count.index]}"
-  })
-}
+#   tags = merge(local.my_tags, {
+#     "service" = "availabilitySet-${var.env_names[count.index]}"
+#   })
+# }
 
 
 
 # Azure VM
 resource "azurerm_windows_virtual_machine" "win-vm" {
-  count = length(var.env_names) * 2
+  count = length(var.env_names) * 1
   # count = length(var.env_names)
 
   location = azurerm_resource_group.my_rg.location
-  name     = "${var.env_names[floor(count.index / 2)]}-VM${count.index % 2 + 1}"
+  name     = "${var.env_names[floor(count.index)]}-VM"
   network_interface_ids = [
     azurerm_network_interface.vmnic[count.index].id
   ]
@@ -61,7 +61,7 @@ resource "azurerm_windows_virtual_machine" "win-vm" {
 
 
   os_disk {
-    name                 = "${var.env_names[floor(count.index / 2)]}-VM${count.index % 2 + 1}-OSdisk"
+    name                 = "${var.env_names[count.index]}-vm-osdisk"
     caching              = "ReadWrite"
     storage_account_type = "StandardSSD_LRS"
     disk_size_gb         = var.osDisk
@@ -74,11 +74,11 @@ resource "azurerm_windows_virtual_machine" "win-vm" {
     version   = "latest"
   }
 
-  availability_set_id = azurerm_availability_set.vmAvailabilitySet[floor(count.index / 2)].id
+  # availability_set_id = azurerm_availability_set.vmAvailabilitySet[floor(count.index / 2)].id
 
 
   tags = merge(local.my_tags, {
-    "service" = "virtualMachine-${var.env_names[floor(count.index / 2)]}-VM${count.index % 2 + 1}"
+    "service" = "virtualMachine-${var.env_names[count.index]}-VM"
     "os"      = "winServer2022"
   })
 

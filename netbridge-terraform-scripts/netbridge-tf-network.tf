@@ -1,6 +1,6 @@
 #################
 
-#   "${local.my_tags.project}"    =   "netBridge"
+#   "${local.my_tags.project}"    =   "costcontrol"
 #   "${local.my_tags.usedBy}"    =   "tf"
 
 #################
