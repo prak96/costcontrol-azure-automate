@@ -47,7 +47,7 @@ resource "azurerm_lb_probe" "LBprobe" {
 resource "azurerm_lb_rule" "httpRule" {
     count = length(var.env_names)
 
-    frontend_port = 8080 + count.index
+    frontend_port = 1000 + count.index
     frontend_ip_configuration_name = "internal-frontend"
     backend_port = 80
     loadbalancer_id = azurerm_lb.LB.id

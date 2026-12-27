@@ -1,21 +1,6 @@
 
 ## Azure Instance - Windows ##
 
-# Public IP ADDRESS for BASTION
-resource "azurerm_public_ip" "BASTIONpublicIP" {
-  allocation_method   = "Static"
-  location            = var.vpn_location
-  name                = "${local.my_tags.project}-${local.my_tags.usedBy}-bastionpublicIP"
-  resource_group_name = azurerm_resource_group.my_rg.name
-  sku_tier            = "Regional"
-  sku                 = "Standard"
-
-  tags = merge(local.my_tags, {
-    "service" = "publicIP-bastion"
-  })
-}
-
-
 
 # Azure VM NIC
 resource "azurerm_network_interface" "vmnic" {

@@ -1,7 +1,12 @@
 
+variable "projectName" {
+  type = string
+  description = "Enter the project Name"
+}
+
 locals {
   my_tags = {
-    "project" = "netBridge"
+    "project" = "${var.projectName}"
     "usedBy"  = "tf"
   }
 
@@ -12,12 +17,12 @@ locals {
     "centralus"
   ]
 
-  my_storage_replication_type = [
-    "LRS",                                ## Must be in LOWERCASES in order to be WORKED since declared lower() function in variable!!
-    "GRS",
-    "ZRS",
-    "GZRS"
-  ]
+  # my_storage_replication_type = [
+  #   "LRS",                                ## Must be in LOWERCASES in order to be WORKED since declared lower() function in variable!!
+  #   "GRS",
+  #   "ZRS",
+  #   "GZRS"
+  # ]
 
 }
 
@@ -34,58 +39,31 @@ variable "rg_location" {
 }
 
 
-variable "storage_replication_type" {
-  type = string
-  description = "Enter the STORAGE REPLICATION Type"
+# variable "storage_replication_type" {
+#   type = string
+#   description = "Enter the STORAGE REPLICATION Type"
 
-  validation {
-    condition = contains(local.my_storage_replication_type, upper(replace(trimspace(var.storage_replication_type), " ", "")))
-    error_message = "Choose valid STORAGE REPLICATION Type"
-  }
-}
-
-
-variable "account_tier" {
-  type = string
-  description = "Enter the STORAGE ACCOUNT_TIER"
-
-  validation {
-    error_message = "Choose valid STORAGE ACCOUNT_TIER"
-    condition = contains(["Standard", "Premium"], var.account_tier)
-  }
-}
+#   validation {
+#     condition = contains(local.my_storage_replication_type, upper(replace(trimspace(var.storage_replication_type), " ", "")))
+#     error_message = "Choose valid STORAGE REPLICATION Type"
+#   }
+# }
 
 
-variable "vpn_location" {
-  type        = string
-  description = "Enter the LOCATION of Resource Group"
+# variable "account_tier" {
+#   type = string
+#   description = "Enter the STORAGE ACCOUNT_TIER"
 
-  validation {
-    condition     = contains(local.my_locations, lower(replace(trimspace(var.vpn_location), " ", "")))
-    error_message = "Enter only these LOCATIONS from list"
-  }
-}
-
-variable "vpn_connections_key" {
-  type        = string
-  description = "Enter the SHARED KEY of S2S VPN Connections"
-}
-
+#   validation {
+#     error_message = "Choose valid STORAGE ACCOUNT_TIER"
+#     condition = contains(["Standard", "Premium"], var.account_tier)
+#   }
+# }
 
 
 variable "vnet1-cidr" {
   type        = string
   description = "Enter the CIDR for VNET"
-}
-
-variable "vnet2-cidr" {
-  type        = string
-  description = "Enter the CIDR for VNET"
-}
-
-variable "gateway-cidr" {
-  type        = string
-  description = "Enter the CIDR for local Gateway"
 }
 
 
@@ -120,9 +98,4 @@ variable "osDisk" {
     condition     = var.osDisk >= 127
     error_message = "OS Disk size must be GREATER THAN or EQUAL to 127GB"
   }
-}
-
-variable "onprem_address_prefixes" {
-  type = list(string)
-  description = "Enter ONPREM address prefixes"
 }
