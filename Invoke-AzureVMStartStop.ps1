@@ -10,25 +10,28 @@
     - No tag-based filtering.
     - No Production exclusion.
     - Supports DryRun.
-    - Verifies actual VM power state.
+    - Retrieves individual VM instance-view power state.
+    - Verifies actual VM power state after operation.
     - Records individual VM execution results.
 
 .PARAMETERS
     Action             : Start or Stop
-    SubscriptionId     : Target subscription ID
-    ResourceGroupNames : Comma-separated Resource Group names
+    SubscriptionId     : Target Azure subscription ID
+    ResourceGroupNames : Comma-separated Resource Groups
     Authentication     : ManagedIdentity
-    DryRun             : True = simulate, False = execute
+    DryRun             : True = simulation, False = actual operation
 
 .EXAMPLE
     Action = Stop
-    ResourceGroupNames = rg-dev,rg-test
-    DryRun = True
+    SubscriptionId = <subscription-id>
+    ResourceGroupNames = costcontrol-tf-rg,rg-testing
+    Authentication = ManagedIdentity
+    DryRun = False
 #>
 
 [CmdletBinding()]
-param(
 
+param (
     [Parameter(Mandatory = $true)]
     [ValidateSet("Start", "Stop")]
     [string]$Action,
@@ -39,452 +42,374 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ResourceGroupNames,
 
+    [Parameter(Mandatory = $false)]
     [ValidateSet("ManagedIdentity")]
     [string]$Authentication = "ManagedIdentity",
 
+    [Parameter(Mandatory = $false)]
     [bool]$DryRun = $true
 )
 
+# ============================================================
+# CONFIGURATION
+# ============================================================
+
 $ErrorActionPreference = "Stop"
 
-# ==================================================
-# 1. INITIALIZATION
-# ==================================================
+$PollAttempts = 30
+$PollIntervalSeconds = 10
+
+$ExpectedState = if ($Action -eq "Start") {
+    "PowerState/running"
+}
+else {
+    "PowerState/deallocated"
+}
 
 $Results = [System.Collections.Generic.List[object]]::new()
 
-$StartedAt = Get-Date
+Write-Output "================================================"
+Write-Output "AZURE VM START / STOP AUTOMATION"
+Write-Output "================================================"
+Write-Output "Action             : $Action"
+Write-Output "Subscription ID    : $SubscriptionId"
+Write-Output "Resource Groups    : $ResourceGroupNames"
+Write-Output "Authentication     : $Authentication"
+Write-Output "Dry Run            : $DryRun"
+Write-Output "Expected VM State  : $ExpectedState"
+Write-Output "================================================"
 
-Write-Output ""
-Write-Output "=========================================="
-Write-Output " AZURE VM START/STOP AUTOMATION"
-Write-Output "=========================================="
-
-Write-Output "Action         : $Action"
-Write-Output "Subscription   : $SubscriptionId"
-Write-Output "Resource Groups: $ResourceGroupNames"
-Write-Output "Authentication : $Authentication"
-Write-Output "Dry Run        : $DryRun"
-
-# ==================================================
-# 2. AZURE AUTHENTICATION
-# ==================================================
+# ============================================================
+# STEP 1: AUTHENTICATION
+# ============================================================
 
 try {
+    Write-Output "Connecting using Azure Managed Identity..."
 
-    Write-Output ""
-    Write-Output "Connecting to Azure using Managed Identity..."
+    Connect-AzAccount -Identity -ErrorAction Stop | Out-Null
 
-    Connect-AzAccount -Identity -ErrorAction Stop |
-        Out-Null
-
-    $Context = Set-AzContext `
+    Set-AzContext `
         -SubscriptionId $SubscriptionId `
-        -Scope Process `
-        -ErrorAction Stop
+        -ErrorAction Stop | Out-Null
 
-    if (-not $Context.Subscription) {
-        throw "Unable to establish Azure subscription context."
-    }
+    $Context = Get-AzContext
 
     Write-Output "Authentication successful."
-    Write-Output "Subscription: $($Context.Subscription.Name)"
-    Write-Output "Tenant ID: $($Context.Tenant.Id)"
-
+    Write-Output "Active Subscription: $($Context.Subscription.Name)"
 }
 catch {
-
-    throw "Azure authentication failed: $($_.Exception.Message)"
-
+    Write-Error "Azure authentication or subscription selection failed: $($_.Exception.Message)"
+    throw
 }
 
-# ==================================================
-# 3. RESOURCE GROUP INPUT VALIDATION
-# ==================================================
+# ============================================================
+# STEP 2: PROCESS RESOURCE GROUPS
+# ============================================================
 
-$RGList = @(
-    $ResourceGroupNames -split ',' |
-        ForEach-Object { $_.Trim() } |
-        Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-        Select-Object -Unique
-)
+$ResourceGroups = $ResourceGroupNames -split "," |
+    ForEach-Object { $_.Trim() } |
+    Where-Object { $_ -ne "" }
 
-if ($RGList.Count -eq 0) {
-
-    throw "No valid Resource Groups provided."
-
+if (-not $ResourceGroups -or $ResourceGroups.Count -eq 0) {
+    throw "No valid Resource Group names were supplied."
 }
 
-Write-Output ""
-Write-Output "Resource Groups selected: $($RGList.Count)"
-
-# ==================================================
-# 4. PROCESS EACH RESOURCE GROUP
-# ==================================================
-
-foreach ($RG in $RGList) {
+foreach ($RG in $ResourceGroups) {
 
     Write-Output ""
-    Write-Output "------------------------------------------"
-    Write-Output "RESOURCE GROUP: $RG"
-    Write-Output "------------------------------------------"
+    Write-Output "------------------------------------------------"
+    Write-Output "Processing Resource Group: $RG"
+    Write-Output "------------------------------------------------"
 
     try {
+        Get-AzResourceGroup -Name $RG -ErrorAction Stop | Out-Null
 
-        # Validate Resource Group
+        # Discover all VMs in this Resource Group
+        $VMList = @(Get-AzVM -ResourceGroupName $RG -ErrorAction Stop)
 
-        $RGObject = Get-AzResourceGroup `
-            -Name $RG `
-            -ErrorAction Stop
-
-        if (-not $RGObject) {
-            throw "Resource Group not found: $RG"
+        if ($VMList.Count -eq 0) {
+            Write-Output "No VMs found in Resource Group: $RG"
+            continue
         }
 
-        # Discover ALL VMs in this Resource Group
+        Write-Output "Total VMs discovered: $($VMList.Count)"
 
-        $VMs = @(
-            Get-AzVM `
+    }
+    catch {
+        Write-Warning "Unable to process Resource Group $RG : $($_.Exception.Message)"
+        continue
+    }
+
+    # ========================================================
+    # STEP 3: PROCESS EACH VM
+    # ========================================================
+
+    foreach ($VM in $VMList) {
+
+        $VMName = $VM.Name
+        $CurrentState = "Unknown"
+        $FinalState = "Unknown"
+        $Status = "Failed"
+        $Message = ""
+
+        Write-Output ""
+        Write-Output "................................................"
+        Write-Output "VM Name: $VMName"
+        Write-Output "................................................"
+
+        try {
+
+            # ------------------------------------------------
+            # Retrieve current VM power state
+            # ------------------------------------------------
+
+            Write-Output "Retrieving VM instance view..."
+
+            $VMStatus = Get-AzVM `
                 -ResourceGroupName $RG `
+                -Name $VMName `
                 -Status `
                 -ErrorAction Stop
-        )
 
-        Write-Output "Total VMs discovered: $($VMs.Count)"
+            if ($null -eq $VMStatus) {
+                throw "Unable to retrieve VM status."
+            }
 
-        if ($VMs.Count -eq 0) {
+            $PowerStatus = $VMStatus.Statuses |
+                Where-Object {
+                    $_.Code -like "PowerState/*"
+                } |
+                Select-Object -First 1
 
-            Write-Output "No Virtual Machines found in $RG."
-            continue
+            if ($null -eq $PowerStatus) {
+                throw "Power state unavailable for VM: $VMName"
+            }
+
+            # Store ONLY the actual power-state string
+            $CurrentState = [string]$PowerStatus.Code
+            $FinalState = $CurrentState
+
+            Write-Output "Previous State : $CurrentState"
+            Write-Output "Expected State : $ExpectedState"
+
+            # ------------------------------------------------
+            # Check if VM is already in desired state
+            # ------------------------------------------------
+
+            if ($CurrentState -eq $ExpectedState) {
+
+                $Status = "AlreadyInDesiredState"
+                $Message = "VM is already in the requested state."
+
+                Write-Output $Message
+            }
+
+            # ------------------------------------------------
+            # Dry Run
+            # ------------------------------------------------
+
+            elseif ($DryRun -eq $true) {
+
+                $Status = "DryRun"
+                $Message = "$Action operation would be performed. No changes made."
+
+                Write-Output "DRY RUN: $Message"
+            }
+
+            # ------------------------------------------------
+            # Validate current VM state
+            # ------------------------------------------------
+
+            elseif (
+                $CurrentState -notin @(
+                    "PowerState/running",
+                    "PowerState/stopped",
+                    "PowerState/deallocated"
+                )
+            ) {
+
+                $Status = "Skipped"
+                $Message = "VM is in a transitional or unsupported state: $CurrentState"
+
+                Write-Warning $Message
+            }
+
+            # ------------------------------------------------
+            # Execute Start / Stop
+            # ------------------------------------------------
+
+            else {
+
+                Write-Output "Executing $Action operation..."
+
+                if ($Action -eq "Start") {
+
+                    Start-AzVM `
+                        -ResourceGroupName $RG `
+                        -Name $VMName `
+                        -ErrorAction Stop |
+                        Out-Null
+                }
+                elseif ($Action -eq "Stop") {
+
+                    Stop-AzVM `
+                        -ResourceGroupName $RG `
+                        -Name $VMName `
+                        -Force `
+                        -ErrorAction Stop |
+                        Out-Null
+                }
+
+                Write-Output "$Action command submitted successfully."
+
+                # ------------------------------------------------
+                # STEP 4: VERIFY FINAL VM STATE
+                # ------------------------------------------------
+
+                Write-Output "Waiting for final VM power state..."
+
+                $Verified = $false
+
+                for ($Attempt = 1; $Attempt -le $PollAttempts; $Attempt++) {
+
+                    Start-Sleep -Seconds $PollIntervalSeconds
+
+                    $VerifyVM = Get-AzVM `
+                        -ResourceGroupName $RG `
+                        -Name $VMName `
+                        -Status `
+                        -ErrorAction Stop
+
+                    $VerifyPowerStatus = $VerifyVM.Statuses |
+                        Where-Object {
+                            $_.Code -like "PowerState/*"
+                        } |
+                        Select-Object -First 1
+
+                    if ($null -ne $VerifyPowerStatus) {
+
+                        $FinalState = [string]$VerifyPowerStatus.Code
+
+                        Write-Output "Verification attempt $Attempt : $FinalState"
+
+                        if ($FinalState -eq $ExpectedState) {
+                            $Verified = $true
+                            break
+                        }
+                    }
+                    else {
+                        Write-Output "Verification attempt $Attempt : Power state unavailable"
+                    }
+                }
+
+                if ($Verified) {
+
+                    $Status = "Success"
+                    $Message = "VM successfully reached $ExpectedState."
+
+                    Write-Output $Message
+                }
+                else {
+
+                    $Status = "Failed"
+                    $Message = "VM did not reach $ExpectedState within the verification period."
+
+                    Write-Warning $Message
+                }
+            }
 
         }
+        catch {
 
-        # ==================================================
-        # 5. PROCESS EACH VM
-        # ==================================================
+            $Status = "Failed"
+            $Message = $_.Exception.Message
 
-        foreach ($VM in $VMs) {
+            Write-Warning "VM processing failed: $Message"
 
-            $VMName = $VM.Name
-
-            $CurrentState = "Unknown"
-
-            $ExpectedState = if ($Action -eq "Start") {
-                "PowerState/running"
-            }
-            else {
-                "PowerState/deallocated"
-            }
-
-            $Status = "Pending"
-            $Message = ""
-
-            Write-Output ""
-            Write-Output "VM: $VMName"
-
+            # Attempt to retrieve the latest state after an error
             try {
 
-                # ------------------------------------------
-                # GET CURRENT POWER STATE
-                # ------------------------------------------
+                $ErrorVMStatus = Get-AzVM `
+                    -ResourceGroupName $RG `
+                    -Name $VMName `
+                    -Status `
+                    -ErrorAction Stop
 
-                $PowerStatus = $VM.Statuses |
+                $ErrorPowerStatus = $ErrorVMStatus.Statuses |
                     Where-Object {
                         $_.Code -like "PowerState/*"
                     } |
                     Select-Object -First 1
 
-                if ($PowerStatus) {
-                    $CurrentState = $PowerStatus.Code
+                if ($null -ne $ErrorPowerStatus) {
+                    $FinalState = [string]$ErrorPowerStatus.Code
                 }
-
-                Write-Output "Current State : $CurrentState"
-                Write-Output "Expected State: $ExpectedState"
-
-                # ------------------------------------------
-                # CHECK IF OPERATION IS ALREADY COMPLETED
-                # ------------------------------------------
-
-                if ($CurrentState -eq $ExpectedState) {
-
-                    $Status = "AlreadyInDesiredState"
-
-                    $Message = "VM is already in the requested state."
-
-                    Write-Output $Message
-
-                }
-
-                # ------------------------------------------
-                # HANDLE DRY RUN
-                # ------------------------------------------
-
-                elseif ($DryRun) {
-
-                    $Status = "DryRun"
-
-                    $Message = "Simulation only. No Azure resource changes made."
-
-                    Write-Output "DRY RUN: $Action operation would be performed."
-
-                }
-
-                # ------------------------------------------
-                # CHECK FOR TRANSITIONAL / UNKNOWN STATES
-                # ------------------------------------------
-
-                elseif (
-                    $CurrentState -notin @(
-                        "PowerState/running",
-                        "PowerState/stopped",
-                        "PowerState/deallocated"
-                    )
-                ) {
-
-                    $Status = "Skipped"
-
-                    $Message = "VM is in a transitional or unknown state: $CurrentState"
-
-                    Write-Warning $Message
-
-                }
-
-                # ==================================================
-                # 6. EXECUTE START / STOP
-                # ==================================================
-
-                else {
-
-                    if ($Action -eq "Start") {
-
-                        Write-Output "Starting VM: $VMName"
-
-                        Start-AzVM `
-                            -ResourceGroupName $RG `
-                            -Name $VMName `
-                            -ErrorAction Stop |
-                            Out-Null
-
-                    }
-
-                    elseif ($Action -eq "Stop") {
-
-                        Write-Output "Deallocating VM: $VMName"
-
-                        Stop-AzVM `
-                            -ResourceGroupName $RG `
-                            -Name $VMName `
-                            -Force `
-                            -ErrorAction Stop |
-                            Out-Null
-
-                    }
-
-                    # ==================================================
-                    # 7. VERIFY ACTUAL VM POWER STATE
-                    # ==================================================
-
-                    Write-Output "Verifying VM power state..."
-
-                    $Verified = $false
-
-                    for ($Attempt = 1; $Attempt -le 12; $Attempt++) {
-
-                        Start-Sleep -Seconds 10
-
-                        $UpdatedVM = Get-AzVM `
-                            -ResourceGroupName $RG `
-                            -Name $VMName `
-                            -Status `
-                            -ErrorAction Stop
-
-                        $UpdatedPowerStatus = $UpdatedVM.Statuses |
-                            Where-Object {
-                                $_.Code -like "PowerState/*"
-                            } |
-                            Select-Object -First 1
-
-                        if ($UpdatedPowerStatus) {
-
-                            $CurrentState = $UpdatedPowerStatus.Code
-
-                        }
-
-                        Write-Output "Verification attempt $Attempt : $CurrentState"
-
-                        if ($CurrentState -eq $ExpectedState) {
-
-                            $Verified = $true
-
-                            break
-
-                        }
-
-                    }
-
-                    if ($Verified) {
-
-                        $Status = "Success"
-
-                        $Message = "VM operation completed and power state verified."
-
-                        Write-Output "SUCCESS: $VMName"
-
-                    }
-                    else {
-
-                        $Status = "Failed"
-
-                        $Message = "Expected power state was not reached within 120 seconds."
-
-                        Write-Warning $Message
-
-                    }
-
-                }
-
             }
             catch {
-
-                $Status = "Failed"
-
-                $Message = $_.Exception.Message
-
-                Write-Warning "VM operation failed: $VMName"
-
-                Write-Warning $Message
-
+                Write-Warning "Could not retrieve final VM state."
             }
-
-            # ==================================================
-            # 8. RECORD INDIVIDUAL VM RESULT
-            # ==================================================
-
-            $Results.Add(
-
-                [PSCustomObject]@{
-
-                    Subscription  = $Context.Subscription.Name
-
-                    ResourceGroup = $RG
-
-                    VMName        = $VMName
-
-                    Action        = $Action
-
-                    PreviousState = if ($PowerStatus) {
-                        $PowerStatus.Code
-                    }
-                    else {
-                        "Unknown"
-                    }
-
-                    FinalState    = $CurrentState
-
-                    ExpectedState = $ExpectedState
-
-                    Status        = $Status
-
-                    Message       = $Message
-
-                    ExecutionTime = Get-Date
-
-                }
-
-            )
-
         }
 
-    }
-
-    catch {
-
-        $RGError = $_.Exception.Message
-
-        Write-Warning "Resource Group processing failed: $RGError"
+        # ----------------------------------------------------
+        # STEP 5: RECORD VM RESULT
+        # ----------------------------------------------------
 
         $Results.Add(
-
             [PSCustomObject]@{
-
-                Subscription  = $Context.Subscription.Name
-
                 ResourceGroup = $RG
-
-                VMName        = "-"
-
+                VMName        = $VMName
                 Action        = $Action
-
-                PreviousState = "-"
-
-                FinalState    = "-"
-
-                ExpectedState = "-"
-
-                Status        = "Failed"
-
-                Message       = $RGError
-
-                ExecutionTime = Get-Date
-
+                PreviousState = $CurrentState
+                ExpectedState = $ExpectedState
+                FinalState    = $FinalState
+                Status        = $Status
+                Message       = $Message
             }
-
         )
 
+        Write-Output "VM Result: $Status"
     }
-
 }
 
-# ==================================================
-# 9. FINAL EXECUTION SUMMARY
-# ==================================================
-
-$Success = @(
-    $Results | Where-Object Status -eq "Success"
-).Count
-
-$Failed = @(
-    $Results | Where-Object Status -eq "Failed"
-).Count
-
-$Skipped = @(
-    $Results | Where-Object Status -eq "Skipped"
-).Count
-
-$DryRunCount = @(
-    $Results | Where-Object Status -eq "DryRun"
-).Count
-
-$AlreadyCorrect = @(
-    $Results | Where-Object Status -eq "AlreadyInDesiredState"
-).Count
-
-$Total = $Results.Count
-
-$CompletedAt = Get-Date
+# ============================================================
+# STEP 6: FINAL EXECUTION SUMMARY
+# ============================================================
 
 Write-Output ""
-Write-Output "=========================================="
-Write-Output " AZURE VM AUTOMATION SUMMARY"
-Write-Output "=========================================="
+Write-Output "================================================"
+Write-Output "AZURE VM AUTOMATION - EXECUTION SUMMARY"
+Write-Output "================================================"
 
-Write-Output "Action                 : $Action"
-Write-Output "Subscription           : $($Context.Subscription.Name)"
-Write-Output "Resource Groups        : $($RGList.Count)"
-Write-Output "Total VM Records       : $Total"
-Write-Output "Successful             : $Success"
-Write-Output "Failed                 : $Failed"
-Write-Output "Skipped                : $Skipped"
-Write-Output "Dry Run                : $DryRunCount"
-Write-Output "Already Desired State  : $AlreadyCorrect"
+$TotalVMs = $Results.Count
+$SuccessCount = @($Results | Where-Object Status -eq "Success").Count
+$FailedCount = @($Results | Where-Object Status -eq "Failed").Count
+$SkippedCount = @($Results | Where-Object Status -eq "Skipped").Count
+$DryRunCount = @($Results | Where-Object Status -eq "DryRun").Count
+$AlreadyCount = @($Results | Where-Object Status -eq "AlreadyInDesiredState").Count
 
-Write-Output "Started At             : $StartedAt"
-Write-Output "Completed At           : $CompletedAt"
+Write-Output "Action                  : $Action"
+Write-Output "Total VMs Processed     : $TotalVMs"
+Write-Output "Successful              : $SuccessCount"
+Write-Output "Failed                  : $FailedCount"
+Write-Output "Skipped                 : $SkippedCount"
+Write-Output "Dry Run                 : $DryRunCount"
+Write-Output "Already in Desired State: $AlreadyCount"
 
-Write-Output "=========================================="
+Write-Output ""
+Write-Output "Individual VM Results:"
+$Results | Format-Table `
+    ResourceGroup,
+    VMName,
+    PreviousState,
+    FinalState,
+    Status `
+    -AutoSize |
+    Out-String |
+    Write-Output
 
-# ==================================================
-# 10. RETURN EXECUTION RESULTS
-# ==================================================
+Write-Output "================================================"
+Write-Output "RUNBOOK EXECUTION COMPLETED"
+Write-Output "================================================"
 
+# Return structured results to the Automation job output
 $Results
